@@ -1,0 +1,32 @@
+name: Import W09 lakes
+on:
+  push:
+    paths:
+      - '.github/workflows/import-lakes.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python -m pip install geopandas pyogrio
+          curl --fail --retry 3 -L 'https://nlftp.mlit.go.jp/ksj/gml/data/W09/W09-05/W09-05_GML.zip' -o /tmp/w09.zip
+          unzip -q /tmp/w09.zip -d /tmp/w09
+          python - <<'PY'
+          import geopandas as g, pathlib, json
+          files=list(pathlib.Path('/tmp/w09').rglob('*.shp'))
+          assert files, 'No shapefile'
+          data=g.read_file(max(files,key=lambda p:p.stat().st_size),encoding='cp932').to_crs(4326)
+          assert len(data)>=500, len(data)
+          data=data[['geometry']].copy()
+          data.geometry=data.geometry.simplify(0.00015,preserve_topology=True)
+          assert data.geometry.notna().all()
+          pathlib.Path('municipality-quiz/lakes-w09.geojson').write_text(data.to_json(drop_id=True),encoding='utf8')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add municipality-quiz/lakes-w09.geojson
+          git diff --cached --quiet || (git commit -m 'Add official W09 lake geometry' && git pull --rebase && git push)
